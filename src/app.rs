@@ -76,7 +76,7 @@ impl Tool {
 
     fn hint(self) -> &'static str {
         match self {
-            Tool::Select => "Click to select, drag to move, drag on empty space to box-select. Shift adds to the selection.",
+            Tool::Select => "Click to select, drag to move, Shift+drag a selected shape to resize, drag on empty space to box-select.",
             Tool::Pen => "Drag to draw freehand. Click for a dot.",
             Tool::Highlighter => "Drag to highlight. Hover the tool for the pen list; edit pens in Settings.",
             Tool::Line | Tool::Dotted | Tool::Arrow => "Drag from start to end. Hold Shift to snap to 45°.",
@@ -94,10 +94,27 @@ impl Tool {
 
 enum Drag {
     Drawing(Shape),
-    Moving { last: P },
-    Rubber { start: P, current: P },
-    Erasing { last: P },
-    EraseArea { start: P, current: P },
+    Moving {
+        last: P,
+    },
+    /// Uniform scaling of the selection about `anchor`; `original` holds the
+    /// selected shapes as they were when the drag started.
+    Scaling {
+        anchor: P,
+        start_dist: f32,
+        original: Vec<Shape>,
+    },
+    Rubber {
+        start: P,
+        current: P,
+    },
+    Erasing {
+        last: P,
+    },
+    EraseArea {
+        start: P,
+        current: P,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1714,12 +1731,19 @@ impl App {
             } else {
                 match (self.tool, &self.drag) {
                     (_, Some(Drag::Moving { .. })) => CursorIcon::Grabbing,
+                    (_, Some(Drag::Scaling { .. })) => CursorIcon::ResizeNwSe,
                     (Tool::Select, _) => {
                         let hit = resp
                             .hover_pos()
                             .and_then(|p| self.hit_test(t.to_world(p), 6.0 / self.zoom));
                         match hit {
-                            Some(id) if self.selection.contains(&id) => CursorIcon::Move,
+                            Some(id) if self.selection.contains(&id) => {
+                                if ui.input(|i| i.modifiers.shift) {
+                                    CursorIcon::ResizeNwSe
+                                } else {
+                                    CursorIcon::Move
+                                }
+                            }
                             Some(_) => CursorIcon::PointingHand,
                             None => CursorIcon::Default,
                         }
@@ -1923,6 +1947,32 @@ impl App {
             if resp.drag_started_by(PointerButton::Primary) {
                 if let Some(start) = start_world {
                     match self.hit_test(start, tol) {
+                        Some(id) if shift && self.selection.contains(&id) => {
+                            // Shift+drag on the selection: resize it. The corner of the
+                            // selection box opposite to the grab point stays fixed.
+                            let original = self.selected_shapes();
+                            if let Some(bb) = shapes_bbox(&original) {
+                                let corners = [
+                                    bb.min,
+                                    P::new(bb.max.x, bb.min.y),
+                                    bb.max,
+                                    P::new(bb.min.x, bb.max.y),
+                                ];
+                                let nearest = (0..4)
+                                    .min_by(|&i, &j| {
+                                        start.dist(corners[i]).total_cmp(&start.dist(corners[j]))
+                                    })
+                                    .unwrap_or(0);
+                                let anchor = corners[(nearest + 2) % 4];
+                                let start_dist = start.dist(anchor).max(1.0);
+                                self.push_undo();
+                                self.drag = Some(Drag::Scaling {
+                                    anchor,
+                                    start_dist,
+                                    original,
+                                });
+                            }
+                        }
                         Some(id) => {
                             if !self.selection.contains(&id) {
                                 if !shift {
@@ -1961,6 +2011,24 @@ impl App {
                             }
                         }
                         Some(Drag::Rubber { current, .. }) => *current = cur,
+                        Some(Drag::Scaling {
+                            anchor,
+                            start_dist,
+                            original,
+                        }) => {
+                            let f = (cur.dist(*anchor) / *start_dist).clamp(0.05, 50.0);
+                            for s in self
+                                .shapes
+                                .iter_mut()
+                                .filter(|s| self.selection.contains(&s.id))
+                            {
+                                if let Some(o) = original.iter().find(|o| o.id == s.id) {
+                                    let mut scaled = o.clone();
+                                    scaled.scale_about(*anchor, f);
+                                    *s = scaled;
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -2390,7 +2458,7 @@ impl eframe::App for App {
 
 impl App {
     /// One frame of UI. Separate from `eframe::App::update` so it can run headless in tests.
-    fn frame_ui(&mut self, ctx: &egui::Context) {
+    pub(crate) fn frame_ui(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.pointer.any_released()) {
             self.style_undo_pushed = false;
         }
@@ -2713,7 +2781,7 @@ pub(super) mod tests {
     pub use egui::{Event, RawInput};
 
     pub struct Harness {
-        ctx: egui::Context,
+        pub ctx: egui::Context,
         pub app: App,
         dir: PathBuf,
         modifiers: Modifiers,
@@ -3248,5 +3316,305 @@ mod highlighter_eraser_tests {
             panic!("expected group")
         };
         assert_eq!(shapes.len(), 2, "stroke inside the image was split");
+    }
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::tests::Harness;
+    use super::*;
+
+    #[test]
+    fn shift_drag_resizes_the_selection_about_the_opposite_corner() {
+        let mut h = Harness::new();
+        h.key(Key::R, Modifiers::NONE);
+        let (a, b) = (h.canvas_pos(0.2, 0.2), h.canvas_pos(0.4, 0.4));
+        h.drag(a, b, Modifiers::NONE);
+        h.key(Key::L, Modifiers::NONE);
+        h.drag(
+            h.canvas_pos(0.2, 0.45),
+            h.canvas_pos(0.4, 0.45),
+            Modifiers::NONE,
+        );
+        h.key(Key::V, Modifiers::NONE);
+        h.app.select_all();
+        let before = shapes_bbox(&h.app.shapes).unwrap();
+        let t = h.app.transform();
+
+        // Grab the rectangle's right edge (nearest the selection's top-right corner)
+        // and shift-drag outwards: the opposite corner, bottom-left, stays put.
+        let grab = Pos2::new(b.x, (a.y + b.y) * 0.5);
+        let anchor_world = P::new(before.min.x, before.max.y);
+        let anchor = t.to_screen(anchor_world);
+        let d0 = grab.distance(anchor);
+        let to = anchor + (grab - anchor) * 1.5;
+        h.drag(grab, to, Modifiers::SHIFT);
+        assert!(h.app.drag.is_none());
+        let after = shapes_bbox(&h.app.shapes).unwrap();
+        let after_anchor = P::new(after.min.x, after.max.y);
+        assert!(
+            after_anchor.dist(anchor_world) < 1.0,
+            "anchor moved: {:?} -> {:?}",
+            anchor_world,
+            after_anchor
+        );
+        let f = after.width() / before.width();
+        assert!((f - 1.5).abs() < 0.1, "scale factor {f}, grab dist {d0}");
+        assert!((after.height() / before.height() - 1.5).abs() < 0.1);
+        assert_eq!(
+            h.app.shapes.len(),
+            2,
+            "both selected shapes are resized together"
+        );
+        assert!(
+            (h.app.shapes[0].style.width - 2.5 * 1.5).abs() < 0.2,
+            "stroke scales too"
+        );
+
+        // Plain drag still moves; undo restores the original size.
+        h.key(Key::Z, Modifiers::COMMAND);
+        let restored = shapes_bbox(&h.app.shapes).unwrap();
+        assert!((restored.width() - before.width()).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    //! `VT_PREVIEW_PATH=preview.png cargo test preview_screenshot` renders the
+    //! real UI with a demo scene through the software rasteriser.
+    use super::*;
+    use crate::model::Cap;
+
+    fn rect(id: u64, x: f32, y: f32, w: f32, h: f32, fill: Color) -> Shape {
+        Shape {
+            id,
+            kind: Kind::Rect {
+                min: P::new(x, y),
+                max: P::new(x + w, y + h),
+            },
+            style: Style {
+                color: Color::rgb(40, 40, 60),
+                width: 2.5,
+                fill: Some(fill),
+                cap: Cap::Round,
+            },
+        }
+    }
+    fn arrow(id: u64, a: P, b: P) -> Shape {
+        Shape {
+            id,
+            kind: Kind::Arrow { a, b },
+            style: Style {
+                width: 2.5,
+                ..Style::default()
+            },
+        }
+    }
+
+    impl App {
+        fn load_demo(&mut self) {
+            let blue = Color::rgb(219, 234, 254);
+            let green = Color::rgb(220, 252, 231);
+            let pink = Color::rgb(252, 231, 243);
+            let amber = Color::rgb(254, 243, 199);
+            let mut shapes = vec![
+                Shape {
+                    id: 1,
+                    kind: Kind::Ellipse {
+                        min: P::new(380.0, 240.0),
+                        max: P::new(580.0, 360.0),
+                    },
+                    style: Style {
+                        color: Color::rgb(180, 83, 9),
+                        width: 3.0,
+                        fill: Some(amber),
+                        cap: Cap::Round,
+                    },
+                },
+                rect(2, 60.0, 70.0, 200.0, 90.0, blue),
+                rect(3, 700.0, 70.0, 200.0, 90.0, green),
+                rect(4, 60.0, 440.0, 200.0, 90.0, pink),
+                rect(5, 700.0, 440.0, 200.0, 90.0, blue),
+                arrow(6, P::new(260.0, 115.0), P::new(395.0, 255.0)),
+                arrow(7, P::new(700.0, 115.0), P::new(565.0, 255.0)),
+                arrow(8, P::new(260.0, 485.0), P::new(395.0, 345.0)),
+                arrow(9, P::new(565.0, 345.0), P::new(700.0, 485.0)),
+                Shape {
+                    id: 10,
+                    kind: Kind::Dotted {
+                        a: P::new(160.0, 160.0),
+                        b: P::new(160.0, 440.0),
+                    },
+                    style: Style {
+                        color: Color::rgb(107, 114, 128),
+                        width: 2.0,
+                        ..Style::default()
+                    },
+                },
+                Shape {
+                    id: 11,
+                    kind: Kind::Highlight {
+                        points: vec![
+                            P::new(712.0, 486.0),
+                            P::new(800.0, 484.0),
+                            P::new(890.0, 486.0),
+                        ],
+                    },
+                    style: crate::settings::default_highlighters()[0].style(),
+                },
+                Shape {
+                    id: 12,
+                    kind: Kind::Freehand {
+                        points: (0..=40)
+                            .map(|i| {
+                                let t = i as f32 / 40.0;
+                                let ang = t * std::f32::consts::TAU * 1.05 - 1.2;
+                                P::new(800.0 + 125.0 * ang.cos(), 115.0 + 62.0 * ang.sin())
+                            })
+                            .collect(),
+                    },
+                    style: Style {
+                        color: Color::rgb(220, 38, 38),
+                        width: 2.5,
+                        ..Style::default()
+                    },
+                },
+                Shape {
+                    id: 13,
+                    kind: Kind::Freehand {
+                        points: (0..=60)
+                            .map(|i| {
+                                let t = i as f32 / 60.0;
+                                P::new(
+                                    300.0 + t * 320.0,
+                                    600.0 + 18.0 * (t * 14.0).sin() * (1.0 - t * 0.6),
+                                )
+                            })
+                            .collect(),
+                    },
+                    style: Style {
+                        color: Color::rgb(30, 64, 175),
+                        width: 3.0,
+                        ..Style::default()
+                    },
+                },
+            ];
+            // Library: a few reusable blocks; place one on the canvas as a group.
+            let lib = &mut self.libs.libraries[0];
+            let mk = |id: u64, name: &str, shapes: Vec<Shape>| {
+                LibraryItem::from_shapes(id, name, shapes).unwrap()
+            };
+            lib.items.push(mk(
+                100,
+                "Process",
+                vec![
+                    rect(1, 0.0, 0.0, 120.0, 60.0, blue),
+                    arrow(2, P::new(120.0, 30.0), P::new(170.0, 30.0)),
+                ],
+            ));
+            lib.items.push(mk(
+                101,
+                "Decision",
+                vec![Shape {
+                    id: 1,
+                    kind: Kind::Ellipse {
+                        min: P::new(0.0, 0.0),
+                        max: P::new(110.0, 70.0),
+                    },
+                    style: Style {
+                        fill: Some(amber),
+                        width: 2.5,
+                        ..Style::default()
+                    },
+                }],
+            ));
+            lib.items.push(mk(
+                102,
+                "Note",
+                vec![
+                    rect(1, 0.0, 0.0, 100.0, 80.0, pink),
+                    Shape {
+                        id: 2,
+                        kind: Kind::Line {
+                            a: P::new(12.0, 24.0),
+                            b: P::new(88.0, 24.0),
+                        },
+                        style: Style::default(),
+                    },
+                    Shape {
+                        id: 3,
+                        kind: Kind::Line {
+                            a: P::new(12.0, 42.0),
+                            b: P::new(70.0, 42.0),
+                        },
+                        style: Style::default(),
+                    },
+                    Shape {
+                        id: 4,
+                        kind: Kind::Line {
+                            a: P::new(12.0, 60.0),
+                            b: P::new(80.0, 60.0),
+                        },
+                        style: Style::default(),
+                    },
+                ],
+            ));
+            lib.items.push(mk(
+                103,
+                "Cycle",
+                vec![
+                    arrow(1, P::new(0.0, 0.0), P::new(80.0, 0.0)),
+                    arrow(2, P::new(80.0, 10.0), P::new(0.0, 10.0)),
+                ],
+            ));
+            self.libs.add_library("Flowchart");
+            let placed = self.libs.libraries[0].items[2].clone();
+            let mut inner = placed.shapes.clone();
+            inner
+                .iter_mut()
+                .for_each(|s| s.translate(P::new(410.0, 440.0)));
+            shapes.push(Shape {
+                id: 20,
+                kind: Kind::Group { shapes: inner },
+                style: Style::default(),
+            });
+            self.shapes = shapes;
+            self.next_id = 100;
+            self.selection = [1u64].into_iter().collect();
+            self.tool = Tool::Select;
+            self.pan = Vec2::new(60.0, 40.0);
+        }
+    }
+
+    #[test]
+    fn preview_screenshot() {
+        let Ok(path) = std::env::var("VT_PREVIEW_PATH") else {
+            return;
+        };
+        let (w, h) = (1280usize, 820usize);
+        // A fresh context: the rasteriser must see the first (full) font-atlas
+        // upload, so no warm-up frames may run before it exists.
+        let dir = std::env::temp_dir().join(format!("vt-preview-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let ctx = egui::Context::default();
+        let mut app =
+            App::with_context(&ctx, dir.join("libraries.json"), dir.join("settings.json"));
+        app.load_demo();
+        let mut raster = crate::preview::Rasterizer::default();
+        let mut png = Vec::new();
+        for _ in 0..4 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    Pos2::ZERO,
+                    Vec2::new(w as f32, h as f32),
+                )),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| app.frame_ui(ctx));
+            let buf = raster.render(&ctx, out, w, h);
+            png = crate::preview::encode_png(buf, w, h);
+        }
+        std::fs::write(&path, png).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

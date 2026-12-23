@@ -288,6 +288,31 @@ impl Shape {
         }
     }
 
+    /// Uniformly scale the geometry (and stroke width) about `origin`.
+    pub fn scale_about(&mut self, origin: P, f: f32) {
+        let sc = |p: &mut P| *p = origin + (*p - origin).scale(f);
+        match &mut self.kind {
+            Kind::Freehand { points } | Kind::Highlight { points } => {
+                points.iter_mut().for_each(sc)
+            }
+            Kind::Line { a, b } | Kind::Dotted { a, b } | Kind::Arrow { a, b } => {
+                sc(a);
+                sc(b);
+            }
+            Kind::Ellipse { min, max } | Kind::Rect { min, max } => {
+                sc(min);
+                sc(max);
+                let (lo, hi) = (min.min(*max), min.max(*max));
+                *min = lo;
+                *max = hi;
+            }
+            Kind::Group { shapes } => shapes.iter_mut().for_each(|s| s.scale_about(origin, f)),
+        }
+        if !matches!(self.kind, Kind::Group { .. }) {
+            self.style.width = (self.style.width * f).max(0.5);
+        }
+    }
+
     /// Normalise min/max ordering of rectangles & ellipses.
     pub fn normalize(&mut self) {
         if let Kind::Ellipse { min, max } | Kind::Rect { min, max } = &mut self.kind {
@@ -492,5 +517,32 @@ mod erase_tests {
         );
         let gone = erase_polyline(&pts, P::new(-5.0, 5.0), P::new(25.0, 5.0), 20.0);
         assert!(gone.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    #[test]
+    fn scale_about_anchor_keeps_anchor_fixed() {
+        let mut s = Shape {
+            id: 1,
+            kind: Kind::Rect {
+                min: P::new(10.0, 10.0),
+                max: P::new(30.0, 20.0),
+            },
+            style: Style {
+                width: 2.0,
+                ..Style::default()
+            },
+        };
+        s.scale_about(P::new(10.0, 10.0), 2.0);
+        let Kind::Rect { min, max } = s.kind else {
+            panic!()
+        };
+        assert_eq!(min, P::new(10.0, 10.0));
+        assert_eq!(max, P::new(50.0, 30.0));
+        assert_eq!(s.style.width, 4.0);
     }
 }

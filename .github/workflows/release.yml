@@ -21,8 +21,11 @@ permissions:
 jobs:
   build:
     name: build (${{ matrix.name }})
+    # One platform at a time (Linux, then Windows, then macOS) so a platform that
+    # is waiting for a runner does not hold the others back.
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - os: ubuntu-22.04

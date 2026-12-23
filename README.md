@@ -1,4 +1,23 @@
-# Visual Thinking
+<p align="center">
+  <img src="assets/icon.png" width="128" height="128" alt="Visual Thinking" />
+</p>
+
+<h1 align="center">Visual Thinking</h1>
+
+<p align="center">
+  <strong>Sketch ideas on a vector canvas. Keep the good parts in a library.</strong><br />
+  Pen, highlighter, arrows and shapes. Reusable image libraries. PDF and PNG export.
+</p>
+
+<p align="center">
+  <a href="https://github.com/DavidValin/visual-thinking/releases"><img src="https://img.shields.io/github/v/release/DavidValin/visual-thinking?style=flat&label=release&color=brightgreen" alt="Latest release" /></a>
+  <a href="https://github.com/DavidValin/visual-thinking"><img src="https://img.shields.io/github/stars/DavidValin/visual-thinking?style=flat&logo=github&label=Star" alt="GitHub stars" /></a>
+  <a href="https://github.com/DavidValin/visual-thinking/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/DavidValin/visual-thinking/release.yml?style=flat&label=build" alt="Build" /></a>
+</p>
+
+<p align="center">
+  <a href="https://www.davidvalin.com"><strong>https://www.davidvalin.com</strong></a>
+</p>
 
 A small, fast desktop app for thinking visually: sketch on an infinite vector
 canvas, turn any selection into a reusable image, keep those images in
@@ -7,6 +26,12 @@ searchable libraries, and export the result as PDF or PNG.
 Runs on Linux, Windows and macOS. Written in Rust with
 [egui/eframe](https://github.com/emilk/egui); everything stays vector until
 you export.
+
+* [⬇️ Download](https://github.com/DavidValin/visual-thinking/releases) (Linux, Windows and macOS)
+* [🛠 Build from source](#building)
+* [⌨️ Shortcuts](#shortcuts)
+
+![Visual Thinking screenshot](preview.png)
 
 ## Layout
 
@@ -74,6 +99,7 @@ Canvases are saved as `.vthink` JSON files.
 | --- | --- |
 | Tools | `V` select, `P` pen, `H` highlighter, `L` line, `D` dotted, `A` arrow, `O` circle, `R` rectangle, `E` eraser |
 | Constrain (45°, square, circle) | hold `Shift` while drawing |
+| Resize selection | `Shift` + drag a selected shape (uniform, anchored at the opposite corner) |
 | Pan | scroll, middle/right-drag, or `Space` + drag |
 | Zoom | `Ctrl` + scroll, `Ctrl` `+` / `-`, `Ctrl 0` reset, `Ctrl 1` fit |
 | Select all / Delete | `Ctrl A` / `Del` |
@@ -177,13 +203,13 @@ a release binary and copy it to `dist/` named
 `Cargo.toml`:
 
 ```sh
-scripts/package.sh               # Linux:  dist/visual-thinking-0.1.0-linux-x86_64
-scripts/package.sh --universal   # macOS:  dist/visual-thinking-0.1.0-macos-universal
+scripts/package.sh               # Linux:  dist/visual-thinking-0.2.0-linux-x86_64
+scripts/package.sh --universal   # macOS:  dist/visual-thinking-0.2.0-macos-universal
 scripts/package.sh --windows     # Linux host: also cross-compiles the Windows .exe with Zig
 ```
 
 ```powershell
-scripts\package.ps1              # Windows: dist\visual-thinking-0.1.0-windows-x86_64.exe
+scripts\package.ps1              # Windows: dist\visual-thinking-0.2.0-windows-x86_64.exe
 ```
 
 The Windows cross-build from Linux needs [Zig](https://ziglang.org/download/)
@@ -192,10 +218,10 @@ only be built on a Mac (Apple's SDK is required for linking).
 
 `.github/workflows/release.yml` builds all three on GitHub-hosted runners and
 attaches them (plus a `SHA256SUMS.txt`) to a GitHub Release whenever you push a
-tag such as `v0.1.0`. The tag must match the `version` in `Cargo.toml`:
+tag such as `v0.2.0`. The tag must match the `version` in `Cargo.toml`:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 ### Tests and checks
@@ -204,6 +230,14 @@ git tag v0.1.0 && git push origin v0.1.0
 cargo test                   # unit tests + headless UI tests
 cargo clippy --all-targets   # lints
 cargo fmt                    # formatting
+```
+
+Regenerate the README screenshot (a real render of the UI, no display needed)
+and the icon:
+
+```sh
+VT_PREVIEW_PATH=preview.png cargo test preview_screenshot
+cargo run --example gen_icon
 ```
 
 ## Project structure
@@ -216,6 +250,8 @@ cargo fmt                    # formatting
 | `src/library.rs` | Libraries and library items, JSON persistence |
 | `src/settings.rs` | User settings (highlighter pens, eraser, cursor, grid, PNG scale), JSON in the OS config dir |
 | `src/app.rs` | The UI: menus, tool strip, canvas interaction, library panel, dialogs |
+| `src/preview.rs` | Software rasteriser used by tests to render `preview.png` headlessly |
+| `examples/gen_icon.rs` | Generates `assets/icon.png` (logo and window icon) |
 | `src/main.rs` | Window setup |
 
 ## Author
