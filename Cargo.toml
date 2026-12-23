@@ -1,0 +1,29 @@
+[package]
+name = "visual-thinking"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "A vector visual-thinking canvas with a reusable image library"
+license = "MIT"
+authors = ["David Valin Cabrera <hola@davidvalin.com>"]
+homepage = "https://www.davidvalin.com"
+
+[dependencies]
+eframe = "0.29"
+egui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny-skia = "0.11"
+directories = "5"
+# On Linux the file dialogs use the XDG desktop portal (pure Rust, no GTK dev
+# packages needed). Swap "xdg-portal" for "gtk3" if you prefer the GTK dialog.
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+# Make debug builds usable: optimise dependencies even in dev.
+[profile.dev.package."*"]
+opt-level = 2
