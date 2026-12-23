@@ -1059,7 +1059,11 @@ impl App {
                 self.hover = Some(pos);
                 self.on_move(pos);
             }
-            CanvasEvent::Press(button, pos) => self.on_press(button, pos),
+            CanvasEvent::Press(button, pos) => {
+                // Touch contacts press without a preceding move.
+                self.hover = Some(pos);
+                self.on_press(button, pos);
+            }
             CanvasEvent::Release(button, pos) => self.on_release(button, pos),
             CanvasEvent::Scroll(dx, dy, pos) => {
                 if self.modifiers.command() || self.modifiers.control() {
@@ -1864,7 +1868,7 @@ struct Document {
 
 /// Global event subscription: keyboard shortcuts (only when no text field
 /// consumed the key) and window-wide pointer tracking for drags and popups.
-fn global_event(
+pub fn global_event(
     event: iced::Event,
     status: iced::event::Status,
     _window: iced::window::Id,

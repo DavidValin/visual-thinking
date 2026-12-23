@@ -5,7 +5,7 @@ use crate::model::{shapes_bbox, Shape, P};
 use crate::render::{render_shape, render_shapes, IcedRenderer, Transform};
 use crate::settings::{CursorMode, EraserMode};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, LineDash, Path, Stroke};
-use iced::{mouse, Color, Point, Rectangle, Renderer, Size, Theme};
+use iced::{mouse, touch, Color, Point, Rectangle, Renderer, Size, Theme};
 
 const ACCENT: Color = Color::from_rgb(0.0, 0.47, 0.84);
 
@@ -19,6 +19,8 @@ pub struct CanvasView<'a> {
 pub struct CanvasState {
     pressed: bool,
     inside: bool,
+    /// The finger (or stylus contact) currently drawing, for touch screens.
+    finger: Option<touch::Finger>,
 }
 
 impl canvas::Program<Message> for CanvasView<'_> {
@@ -73,6 +75,33 @@ impl canvas::Program<Message> for CanvasView<'_> {
                     mouse::ScrollDelta::Pixels { x, y } => (x, y),
                 };
                 publish(CanvasEvent::Scroll(dx, dy, p))
+            }
+            // Touch screens and pens that report as touch: the first contact
+            // inside the canvas acts like the left mouse button.
+            Event::Touch(touch::Event::FingerPressed { id, position }) => {
+                if state.finger.is_some() || !bounds.contains(*position) {
+                    return None;
+                }
+                state.finger = Some(*id);
+                state.inside = true;
+                publish(CanvasEvent::Press(mouse::Button::Left, local(*position)))
+            }
+            Event::Touch(touch::Event::FingerMoved { id, position }) => {
+                if state.finger != Some(*id) {
+                    return None;
+                }
+                publish(CanvasEvent::Move(local(*position)))
+            }
+            Event::Touch(
+                touch::Event::FingerLifted { id, position }
+                | touch::Event::FingerLost { id, position },
+            ) => {
+                if state.finger != Some(*id) {
+                    return None;
+                }
+                state.finger = None;
+                state.inside = false;
+                publish(CanvasEvent::Release(mouse::Button::Left, local(*position)))
             }
             _ => None,
         }

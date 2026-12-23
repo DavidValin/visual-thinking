@@ -121,13 +121,13 @@ a release binary and copy it to `dist/` named
 `Cargo.toml`:
 
 ```sh
-scripts/package.sh               # Linux:  dist/visual-thinking-0.2.0-linux-x86_64
-scripts/package.sh --universal   # macOS:  dist/visual-thinking-0.2.0-macos-universal
+scripts/package.sh               # Linux:  dist/visual-thinking-0.3.0-linux-x86_64
+scripts/package.sh --universal   # macOS:  dist/visual-thinking-0.3.0-macos-universal
 scripts/package.sh --windows     # Linux host: also cross-compiles the Windows .exe with Zig
 ```
 
 ```powershell
-scripts\package.ps1              # Windows: dist\visual-thinking-0.2.0-windows-x86_64.exe
+scripts\package.ps1              # Windows: dist\visual-thinking-0.3.0-windows-x86_64.exe
 ```
 
 The Windows cross-build from Linux needs [Zig](https://ziglang.org/download/)
@@ -136,21 +136,32 @@ only be built on a Mac (Apple's SDK is required for linking).
 
 `.github/workflows/release.yml` builds all three on GitHub-hosted runners and
 attaches them (plus a `SHA256SUMS.txt`) to a GitHub Release whenever you push a
-tag such as `v0.2.0`. The tag must match the `version` in `Cargo.toml`:
+tag such as `v0.3.0`. The tag must match the `version` in `Cargo.toml`:
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.3.0 && git push origin v0.3.0
 ```
 
 ### Tests and checks
 
 ```sh
-cargo test                   # unit tests + message-driven UI logic tests
+cargo test                   # unit tests + headless UI tests (iced_test, Rust 1.88+)
+VT_UI_SNAPSHOT_DIR=/tmp/vt cargo test ui_tests   # also saves the rendered PNGs
 cargo clippy --all-targets   # lints
 cargo fmt                    # formatting
 ```
 
 Regenerate the icon with `cargo run --example gen_icon`.
+
+## Touch screens and pens
+
+The canvas accepts touch input: a finger or a stylus that the system reports
+as touch draws exactly like the left mouse button (the first contact draws,
+extra fingers are ignored). Graphics tablets and pens that the system reports
+as a mouse work as well. On Wayland, a dedicated tablet pen may send no events
+at all to the app, because the toolkit does not support the Wayland tablet
+protocol yet; logging in to an X11 session, or using the pen as a touch
+device, works around that.
 
 ## Troubleshooting: blank canvas or missing tool icons
 

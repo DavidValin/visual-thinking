@@ -7,6 +7,8 @@ mod library;
 mod model;
 mod render;
 mod settings;
+#[cfg(test)]
+mod ui_tests;
 mod view;
 
 use iced::{window, Size};
@@ -33,7 +35,7 @@ Options:
                       Same as setting ICED_BACKEND=tiny-skia.
   --gpu               Render with the GPU (wgpu) even in builds that default to software.
                       Same as setting ICED_BACKEND=wgpu.
-  --gl               Make the GPU renderer use OpenGL instead of Vulkan/Metal/DX12.
+  --gl                Make the GPU renderer use OpenGL instead of Vulkan/Metal/DX12.
                       Same as setting WGPU_BACKEND=gl.
   --no-antialiasing   Disable multisample antialiasing of canvas geometry.
                       Same as setting VT_ANTIALIASING=0.
