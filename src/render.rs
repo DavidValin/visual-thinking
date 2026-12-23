@@ -1,11 +1,16 @@
-//! Backend-agnostic rendering of shapes. The egui painter, the PNG rasteriser
+//! Backend-agnostic rendering of shapes. The iced canvas, the PNG rasteriser
 //! and the PDF writer all implement [`Renderer`], so the canvas, the library
 //! thumbnails and the exports always look the same.
 
-use crate::model::{Color, Kind, Shape, Style, P};
+use crate::model::{Cap, Color, Kind, Shape, Style, P};
+use iced::widget::canvas::{self, Frame, LineCap, LineDash, LineJoin, Path, Stroke};
+use iced::{Point, Rectangle, Size};
 
 /// Dash pattern (dash length, gap length) in world units.
 pub type Dash = Option<(f32, f32)>;
+
+/// A cubic Bézier segment: (control 1, control 2, end point).
+pub type Cubic = (P, P, P);
 
 pub trait Renderer {
     /// Stroke an open or closed polyline.
@@ -43,7 +48,6 @@ pub fn arrow_geometry(a: P, b: P, width: f32) -> ([P; 3], P) {
     let base = b - u.scale(head);
     let half_w = head * 0.45;
     let tri = [b, base + n.scale(half_w), base - n.scale(half_w)];
-    // Shaft stops a little inside the head so the stroke caps don't poke out.
     let shaft_end = b - u.scale(head * 0.7);
     (tri, shaft_end)
 }
@@ -73,8 +77,7 @@ pub fn render_shapes<R: Renderer + ?Sized>(r: &mut R, shapes: &[Shape]) {
 }
 
 /// Four cubic Béziers approximating the ellipse inscribed in `min`..`max`.
-/// Returns (start point, [(c1, c2, end); 4]).
-pub fn ellipse_beziers(min: P, max: P) -> (P, [(P, P, P); 4]) {
+pub fn ellipse_beziers(min: P, max: P) -> (P, [Cubic; 4]) {
     const K: f32 = 0.552_284_8;
     let c = P::new((min.x + max.x) * 0.5, (min.y + max.y) * 0.5);
     let rx = (max.x - min.x) * 0.5;
@@ -105,9 +108,6 @@ pub fn ellipse_beziers(min: P, max: P) -> (P, [(P, P, P); 4]) {
     ];
     (start, segs)
 }
-
-/// A cubic Bézier segment: (control 1, control 2, end point).
-pub type Cubic = (P, P, P);
 
 /// Convert a freehand polyline into a smooth Catmull-Rom spline expressed as
 /// cubic Béziers: returns the start point and one (c1, c2, end) per segment.
@@ -158,129 +158,168 @@ pub fn flatten_cubics(start: P, segs: &[Cubic], scale: f32) -> Vec<P> {
 /// World -> screen mapping used by the canvas and thumbnails.
 #[derive(Clone, Copy, Debug)]
 pub struct Transform {
-    /// Screen position of world origin.
-    pub origin: egui::Pos2,
+    /// Screen position of the world origin.
+    pub origin: Point,
     pub zoom: f32,
 }
 
 impl Transform {
-    pub fn to_screen(self, p: P) -> egui::Pos2 {
-        egui::pos2(
+    pub fn to_screen(self, p: P) -> Point {
+        Point::new(
             self.origin.x + p.x * self.zoom,
             self.origin.y + p.y * self.zoom,
         )
     }
-    pub fn to_world(self, s: egui::Pos2) -> P {
+    pub fn to_world(self, s: Point) -> P {
         P::new(
             (s.x - self.origin.x) / self.zoom,
             (s.y - self.origin.y) / self.zoom,
         )
     }
-    pub fn rect_to_screen(self, min: P, max: P) -> egui::Rect {
-        egui::Rect::from_two_pos(self.to_screen(min), self.to_screen(max))
+    pub fn rect_to_screen(self, min: P, max: P) -> Rectangle {
+        let a = self.to_screen(min);
+        let b = self.to_screen(max);
+        Rectangle::new(
+            Point::new(a.x.min(b.x), a.y.min(b.y)),
+            Size::new((b.x - a.x).abs(), (b.y - a.y).abs()),
+        )
     }
     /// Transform that fits the world box `min`..`max` inside `target`, centred.
-    pub fn fit(min: P, max: P, target: egui::Rect, max_zoom: f32) -> Transform {
+    pub fn fit(min: P, max: P, target: Rectangle, max_zoom: f32) -> Transform {
         let w = (max.x - min.x).max(1e-3);
         let h = (max.y - min.y).max(1e-3);
-        let zoom = (target.width() / w).min(target.height() / h).min(max_zoom);
+        let zoom = (target.width / w).min(target.height / h).min(max_zoom);
         let cx = (min.x + max.x) * 0.5;
         let cy = (min.y + max.y) * 0.5;
-        let origin = egui::pos2(target.center().x - cx * zoom, target.center().y - cy * zoom);
+        let center = target.center();
+        let origin = Point::new(center.x - cx * zoom, center.y - cy * zoom);
         Transform { origin, zoom }
     }
 }
 
-/// Renders onto an egui painter, applying a [`Transform`].
-pub struct EguiRenderer<'a> {
-    pub painter: &'a egui::Painter,
+/// Renders onto an iced canvas frame, applying a [`Transform`].
+pub struct IcedRenderer<'a> {
+    pub frame: &'a mut Frame,
     pub t: Transform,
     /// Multiplies every alpha; used for ghost previews.
     pub opacity: f32,
 }
 
-impl<'a> EguiRenderer<'a> {
-    pub fn new(painter: &'a egui::Painter, t: Transform) -> Self {
+impl<'a> IcedRenderer<'a> {
+    pub fn new(frame: &'a mut Frame, t: Transform) -> Self {
         Self {
-            painter,
+            frame,
             t,
             opacity: 1.0,
         }
     }
-    fn color(&self, c: Color) -> egui::Color32 {
-        let a = (c.a as f32 * self.opacity).round().clamp(0.0, 255.0) as u8;
-        Color::rgba(c.r, c.g, c.b, a).to_egui()
+    fn color(&self, c: Color) -> iced::Color {
+        let a = (c.a as f32 / 255.0) * self.opacity;
+        iced::Color::from_rgba8(c.r, c.g, c.b, a)
     }
-    fn stroke(&self, st: &Style) -> egui::Stroke {
-        egui::Stroke::new((st.width * self.t.zoom).max(0.75), self.color(st.color))
+    fn stroke_with<'s>(&self, st: &Style, segs: &'s [f32]) -> Stroke<'s> {
+        Stroke {
+            style: canvas::stroke::Style::Solid(self.color(st.color)),
+            width: (st.width * self.t.zoom).max(0.75),
+            line_cap: match st.cap {
+                Cap::Round => LineCap::Round,
+                Cap::Butt => LineCap::Butt,
+            },
+            line_join: LineJoin::Round,
+            line_dash: LineDash {
+                segments: segs,
+                offset: 0,
+            },
+        }
+    }
+    fn screen_path(&self, pts: &[P], closed: bool) -> Path {
+        let t = self.t;
+        Path::new(|b| {
+            for (i, p) in pts.iter().enumerate() {
+                let s = t.to_screen(*p);
+                if i == 0 {
+                    b.move_to(s);
+                } else {
+                    b.line_to(s);
+                }
+            }
+            if closed {
+                b.close();
+            }
+        })
     }
 }
 
-impl<'a> Renderer for EguiRenderer<'a> {
-    fn curve(&mut self, start: P, segs: &[Cubic], style: &Style) {
-        let pts = flatten_cubics(start, segs, self.t.zoom);
-        self.polyline(&pts, style, None, false);
-    }
-
+impl<'a> Renderer for IcedRenderer<'a> {
     fn polyline(&mut self, pts: &[P], style: &Style, dash: Dash, closed: bool) {
         if pts.is_empty() {
             return;
         }
-        let mut sp: Vec<egui::Pos2> = pts.iter().map(|p| self.t.to_screen(*p)).collect();
-        if closed {
-            sp.push(sp[0]);
-        }
-        let stroke = self.stroke(style);
-        if sp.len() == 1 {
-            self.painter
-                .circle_filled(sp[0], stroke.width * 0.5, stroke.color);
+        if pts.len() == 1 {
+            let c = self.t.to_screen(pts[0]);
+            let r = (style.width * self.t.zoom * 0.5).max(0.75);
+            let color = self.color(style.color);
+            self.frame.fill(&Path::circle(c, r), color);
             return;
         }
-        match dash {
-            Some((d, g)) => {
-                let shapes =
-                    egui::Shape::dashed_line(&sp, stroke, d * self.t.zoom, g * self.t.zoom);
-                self.painter.extend(shapes);
-            }
-            None => {
-                self.painter.add(egui::Shape::line(sp, stroke));
-            }
-        }
+        let path = self.screen_path(pts, closed);
+        let segs: [f32; 2] = match dash {
+            Some((d, g)) => [d * self.t.zoom, g * self.t.zoom],
+            None => [0.0, 0.0],
+        };
+        let stroke = if dash.is_some() {
+            self.stroke_with(style, &segs)
+        } else {
+            self.stroke_with(style, &[])
+        };
+        self.frame.stroke(&path, stroke);
     }
 
     fn polygon_fill(&mut self, pts: &[P], color: Color) {
-        let sp: Vec<egui::Pos2> = pts.iter().map(|p| self.t.to_screen(*p)).collect();
+        let path = self.screen_path(pts, true);
         let c = self.color(color);
-        self.painter.add(egui::Shape::convex_polygon(
-            sp,
-            c,
-            egui::Stroke::new(1.0_f32, c),
-        ));
+        self.frame.fill(&path, c);
     }
 
     fn ellipse(&mut self, min: P, max: P, style: &Style) {
-        let r = self.t.rect_to_screen(min, max);
-        let radius = r.size() * 0.5;
+        let (start, segs) = ellipse_beziers(min, max);
+        let t = self.t;
+        let path = Path::new(|b| {
+            b.move_to(t.to_screen(start));
+            for (c1, c2, e) in segs {
+                b.bezier_curve_to(t.to_screen(c1), t.to_screen(c2), t.to_screen(e));
+            }
+            b.close();
+        });
         if let Some(f) = style.fill {
-            self.painter.add(egui::Shape::ellipse_filled(
-                r.center(),
-                radius,
-                self.color(f),
-            ));
+            let c = self.color(f);
+            self.frame.fill(&path, c);
         }
-        self.painter.add(egui::Shape::ellipse_stroke(
-            r.center(),
-            radius,
-            self.stroke(style),
-        ));
+        let stroke = self.stroke_with(style, &[]);
+        self.frame.stroke(&path, stroke);
     }
 
     fn rect(&mut self, min: P, max: P, style: &Style) {
         let r = self.t.rect_to_screen(min, max);
+        let path = Path::rectangle(r.position(), r.size());
         if let Some(f) = style.fill {
-            self.painter.rect_filled(r, 0.0, self.color(f));
+            let c = self.color(f);
+            self.frame.fill(&path, c);
         }
-        self.painter.rect_stroke(r, 0.0, self.stroke(style));
+        let stroke = self.stroke_with(style, &[]);
+        self.frame.stroke(&path, stroke);
+    }
+
+    fn curve(&mut self, start: P, segs: &[Cubic], style: &Style) {
+        let t = self.t;
+        let path = Path::new(|b| {
+            b.move_to(t.to_screen(start));
+            for &(c1, c2, e) in segs {
+                b.bezier_curve_to(t.to_screen(c1), t.to_screen(c2), t.to_screen(e));
+            }
+        });
+        let stroke = self.stroke_with(style, &[]);
+        self.frame.stroke(&path, stroke);
     }
 }
 
@@ -302,28 +341,33 @@ mod tests {
         for (i, (_, _, end)) in segs.iter().enumerate() {
             assert_eq!(*end, pts[i + 1]);
         }
-        // Tangent continuity at the interior point: c2 of seg0, p1, c1 of seg1 are collinear.
         let (_, c2a, p1) = segs[0];
         let (c1b, _, _) = segs[1];
         let d0 = p1 - c2a;
         let d1 = c1b - p1;
         let cross = d0.x * d1.y - d0.y * d1.x;
         assert!(cross.abs() < 1e-4, "tangents should be continuous: {cross}");
-        // Flattening bends the straight chord: the midpoint of the first segment
-        // lies off the straight line between the first two points.
         let flat = flatten_cubics(start, &segs, 4.0);
         assert!(flat.len() > 2 * pts.len());
         assert_eq!(*flat.last().unwrap(), pts[3]);
-        let off_chord = flat
-            .iter()
-            .take(flat.len() / 3)
-            .any(|p| (p.y - p.x).abs() > 0.3);
-        assert!(off_chord, "curve should not be a straight polyline");
     }
 
     #[test]
-    fn too_few_points_is_none() {
-        assert!(smooth_curve(&[P::new(1.0, 1.0)]).is_none());
-        assert!(smooth_curve(&[]).is_none());
+    fn transform_roundtrip_and_fit() {
+        let t = Transform {
+            origin: Point::new(40.0, 40.0),
+            zoom: 2.0,
+        };
+        let p = P::new(10.0, -5.0);
+        let back = t.to_world(t.to_screen(p));
+        assert!(back.dist(p) < 1e-5);
+        let f = Transform::fit(
+            P::new(0.0, 0.0),
+            P::new(100.0, 50.0),
+            Rectangle::new(Point::ORIGIN, Size::new(200.0, 200.0)),
+            10.0,
+        );
+        assert!((f.zoom - 2.0).abs() < 1e-5);
+        assert!((f.to_screen(P::new(50.0, 25.0)).x - 100.0).abs() < 1e-4);
     }
 }

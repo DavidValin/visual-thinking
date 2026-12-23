@@ -23,95 +23,13 @@ A small, fast desktop app for thinking visually: sketch on an infinite vector
 canvas, turn any selection into a reusable image, keep those images in
 searchable libraries, and export the result as PDF or PNG.
 
-Runs on Linux, Windows and macOS. Written in Rust with
-[egui/eframe](https://github.com/emilk/egui); everything stays vector until
-you export.
+Runs on Linux, Windows and macOS. Written in Rust with the
+[iced](https://iced.rs) GUI toolkit; everything stays vector until you export.
 
 * [⬇️ Download](https://github.com/DavidValin/visual-thinking/releases) (Linux, Windows and macOS)
 * [🛠 Build from source](#building)
-* [⌨️ Shortcuts](#shortcuts)
 
 ![Visual Thinking screenshot](preview.png)
-
-## Layout
-
-```
-┌────────────────┬──────────────────────────────────────────────────┐
-│ Library  [+ …] │ [select][pen][line][dotted][arrow][circle][rect] │
-│ (Main      ▾)  │ colour · width · fill · Add to library · Delete  │
-│ [search…     ] ├──────────────────────────────────────────────────┤
-│ ┌────┐ ┌────┐  │                                                  │
-│ │    │ │    │  │                  canvas                          │
-│ └────┘ └────┘  │                                                  │
-│  box    arrow  │                                                  │
-└────────────────┴──────────────────────────────────────────────────┘
-```
-
-* **Left bar** – image libraries. "Main" exists by default; create more with
-  `+`. Every image has a name; the search box filters by it. Click an image to
-  insert it at the centre of the view, or drag it onto the canvas. Right-click
-  for rename / delete.
-  Libraries can be shared: the `…` menu (and the File menu) has **Export
-  library…**, which writes the current library to a `.vtlib` JSON file, and
-  **Import library…**, which adds such a file as a new library.
-  A placed image is one movable object; right-click it and choose
-  **Detach shapes** to split it back into the original editable shapes. The
-  right-click menu also offers group, duplicate, bring to front / send to
-  back, delete and add to library.
-* **Canvas** – draw with the pen, highlighter, lines, dotted lines, arrows,
-  circles and squares, or erase. Pick the select tool, click or box-select shapes, and press
-  **Add to library** (Ctrl+L) to store them as a named vector image.
-* **Export** – `File ▸ Export PNG…` / `Export PDF…` (also in the tool strip).
-  The PDF is true vector output. PNG scale is adjustable in the File menu and
-  in Preferences.
-* **Highlighter** – a fat, translucent marker with flat caps, like the real
-  thing. Hover or click the highlighter button for the pen list; five pens come
-  by default (yellow, green, red, gray, black). Each pen's colour, opacity and
-  width are editable in **Settings** (button at the end of the tool strip, or
-  Ctrl+,), where pens can also be added, removed or restored.
-* **Eraser** – hover or click the eraser button to pick a type:
-  *Stroke eraser* rubs away just the parts of pen and highlighter strokes you
-  touch (also inside placed images) and removes other shapes whose outline you
-  touch; *Shape eraser* removes anything touched, whole; *Area eraser* drags a
-  box and removes everything fully inside it. Eraser size is in Settings.
-* **Smooth ink** – freehand strokes are stored as the points you drew and
-  rendered as a Catmull-Rom spline (cubic Béziers) everywhere: on the canvas,
-  in thumbnails, and as real curves in the PNG and PDF exports.
-* **Settings** (tool strip button, `Edit ▸ Settings…`, or Ctrl+,) – highlighter
-  pens, eraser type and size, the drawing cursor
-  (a single black dot, the system crosshair, or hidden), its size, the grid and
-  the PNG export scale. Settings are saved automatically to the per-user
-  configuration directory:
-  `~/.config/visualthinking/settings.json` on Linux,
-  `~/Library/Application Support/com.davidvalin.VisualThinking/settings.json`
-  on macOS, `%APPDATA%\davidvalin\VisualThinking\config\settings.json` on
-  Windows.
-
-Library data is stored as JSON in the platform data directory
-(e.g. `~/.local/share/visualthinking/libraries.json` on Linux,
-`%APPDATA%\davidvalin\VisualThinking\data` on Windows,
-`~/Library/Application Support/com.davidvalin.VisualThinking` on macOS).
-Canvases are saved as `.vthink` JSON files.
-
-## Shortcuts
-
-| Action | Keys |
-| --- | --- |
-| Tools | `V` select, `P` pen, `H` highlighter, `L` line, `D` dotted, `A` arrow, `O` circle, `R` rectangle, `E` eraser |
-| Constrain (45°, square, circle) | hold `Shift` while drawing |
-| Resize selection | `Shift` + drag a selected shape (uniform, anchored at the opposite corner) |
-| Pan | scroll, middle/right-drag, or `Space` + drag |
-| Zoom | `Ctrl` + scroll, `Ctrl` `+` / `-`, `Ctrl 0` reset, `Ctrl 1` fit |
-| Select all / Delete | `Ctrl A` / `Del` |
-| Duplicate | `Ctrl D` |
-| Group / Detach shapes | `Ctrl G` / `Ctrl Shift G` (or right-click a placed image ▸ Detach shapes; double-click also detaches) |
-| Undo / Redo | `Ctrl Z` / `Ctrl Shift Z` |
-| Add selection to library | `Ctrl L` |
-| New / Open / Save / Save as | `Ctrl N` / `Ctrl O` / `Ctrl S` / `Ctrl Shift S` |
-| Export PNG / PDF | `Ctrl E` / `Ctrl Shift E` |
-| Settings | `Ctrl ,` |
-
-On macOS use `Cmd` instead of `Ctrl`.
 
 ## Building
 
@@ -227,32 +145,12 @@ git tag v0.2.0 && git push origin v0.2.0
 ### Tests and checks
 
 ```sh
-cargo test                   # unit tests + headless UI tests
+cargo test                   # unit tests + message-driven UI logic tests
 cargo clippy --all-targets   # lints
 cargo fmt                    # formatting
 ```
 
-Regenerate the README screenshot (a real render of the UI, no display needed)
-and the icon:
-
-```sh
-VT_PREVIEW_PATH=preview.png cargo test preview_screenshot
-cargo run --example gen_icon
-```
-
-## Project structure
-
-| File | Purpose |
-| --- | --- |
-| `src/model.rs` | Vector model: points, colours, shapes, bounding boxes, hit-testing |
-| `src/render.rs` | `Renderer` trait and the egui backend; shared by canvas, thumbnails and exports |
-| `src/export.rs` | PNG rasteriser (tiny-skia) and a dependency-free PDF writer |
-| `src/library.rs` | Libraries and library items, JSON persistence |
-| `src/settings.rs` | User settings (highlighter pens, eraser, cursor, grid, PNG scale), JSON in the OS config dir |
-| `src/app.rs` | The UI: menus, tool strip, canvas interaction, library panel, dialogs |
-| `src/preview.rs` | Software rasteriser used by tests to render `preview.png` headlessly |
-| `examples/gen_icon.rs` | Generates `assets/icon.png` (logo and window icon) |
-| `src/main.rs` | Window setup |
+Regenerate the icon with `cargo run --example gen_icon`.
 
 ## Author
 

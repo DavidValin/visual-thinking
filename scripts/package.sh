@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 NAME=visual-thinking
+T=${CARGO_TARGET_DIR:-target}
 VERSION=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
 mkdir -p dist
 
@@ -27,9 +28,9 @@ build_native() {
   cargo build --release
   local out="dist/$NAME-$VERSION-$OS-$ARCH"
   if [ "$OS" = windows ]; then
-    cp "target/release/$NAME.exe" "$out.exe"; echo "-> $out.exe"
+    cp "$T/release/$NAME.exe" "$out.exe"; echo "-> $out.exe"
   else
-    cp "target/release/$NAME" "$out"; chmod +x "$out"; echo "-> $out"
+    cp "$T/release/$NAME" "$out"; chmod +x "$out"; echo "-> $out"
   fi
 }
 
@@ -39,8 +40,8 @@ build_universal_macos() {
   cargo build --release --target x86_64-apple-darwin
   local out="dist/$NAME-$VERSION-macos-universal"
   lipo -create -output "$out" \
-    "target/aarch64-apple-darwin/release/$NAME" \
-    "target/x86_64-apple-darwin/release/$NAME"
+    "$T/aarch64-apple-darwin/release/$NAME" \
+    "$T/x86_64-apple-darwin/release/$NAME"
   chmod +x "$out"; echo "-> $out"
 }
 
@@ -49,7 +50,7 @@ build_windows_cross() {
   command -v cargo-zigbuild >/dev/null || cargo install cargo-zigbuild
   cargo zigbuild --release --target x86_64-pc-windows-gnu
   local out="dist/$NAME-$VERSION-windows-x86_64.exe"
-  cp "target/x86_64-pc-windows-gnu/release/$NAME.exe" "$out"; echo "-> $out"
+  cp "$T/x86_64-pc-windows-gnu/release/$NAME.exe" "$out"; echo "-> $out"
 }
 
 if [ "${1:-}" = "--universal" ] && [ "$OS" = macos ]; then

@@ -45,21 +45,15 @@ impl Sub for P {
     }
 }
 
-impl From<egui::Pos2> for P {
-    fn from(p: egui::Pos2) -> Self {
+impl From<iced::Point> for P {
+    fn from(p: iced::Point) -> Self {
         P::new(p.x, p.y)
     }
 }
 
-impl From<P> for egui::Pos2 {
+impl From<P> for iced::Point {
     fn from(p: P) -> Self {
-        egui::pos2(p.x, p.y)
-    }
-}
-
-impl From<egui::Vec2> for P {
-    fn from(v: egui::Vec2) -> Self {
-        P::new(v.x, v.y)
+        iced::Point::new(p.x, p.y)
     }
 }
 
@@ -82,12 +76,8 @@ impl Color {
     pub const BLACK: Color = Color::rgb(30, 30, 30);
     pub const WHITE: Color = Color::rgb(255, 255, 255);
 
-    pub fn to_egui(self) -> egui::Color32 {
-        egui::Color32::from_rgba_unmultiplied(self.r, self.g, self.b, self.a)
-    }
-    pub fn from_egui(c: egui::Color32) -> Self {
-        let [r, g, b, a] = c.to_srgba_unmultiplied();
-        Self::rgba(r, g, b, a)
+    pub fn to_iced(self) -> iced::Color {
+        iced::Color::from_rgba8(self.r, self.g, self.b, self.a as f32 / 255.0)
     }
 }
 

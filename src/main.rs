@@ -1,18 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod canvas_view;
 mod export;
 mod library;
 mod model;
-#[cfg(test)]
-mod preview;
 mod render;
 mod settings;
+mod view;
+
+use iced::{window, Size};
 
 /// The window icon, decoded from the bundled PNG.
-fn app_icon() -> Option<egui::IconData> {
+fn app_icon() -> Option<window::Icon> {
     let pixmap = tiny_skia::Pixmap::decode_png(include_bytes!("../assets/icon.png")).ok()?;
-    let rgba = pixmap
+    let rgba: Vec<u8> = pixmap
         .pixels()
         .iter()
         .flat_map(|p| {
@@ -20,27 +22,20 @@ fn app_icon() -> Option<egui::IconData> {
             [c.red(), c.green(), c.blue(), c.alpha()]
         })
         .collect();
-    Some(egui::IconData {
-        rgba,
-        width: pixmap.width(),
-        height: pixmap.height(),
-    })
+    window::icon::from_rgba(rgba, pixmap.width(), pixmap.height()).ok()
 }
 
-fn main() -> eframe::Result {
-    let mut viewport = egui::ViewportBuilder::default().with_title("Visual Thinking");
-    if let Some(icon) = app_icon() {
-        viewport = viewport.with_icon(std::sync::Arc::new(icon));
-    }
-    let options = eframe::NativeOptions {
-        viewport: viewport
-            .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([800.0, 500.0]),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "Visual Thinking",
-        options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
-    )
+fn main() -> iced::Result {
+    iced::application(app::App::new, app::App::update, view::view)
+        .title(app::App::title)
+        .subscription(app::App::subscription)
+        .theme(|_: &app::App| iced::Theme::Light)
+        .window(window::Settings {
+            size: Size::new(1280.0, 820.0),
+            min_size: Some(Size::new(800.0, 500.0)),
+            icon: app_icon(),
+            ..Default::default()
+        })
+        .antialiasing(true)
+        .run()
 }
