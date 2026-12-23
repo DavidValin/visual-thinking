@@ -38,6 +38,10 @@ jobs:
             name: macos-universal
             build: bash scripts/package.sh --universal
     runs-on: ${{ matrix.os }}
+    env:
+      # Published binaries default to the tiny-skia software renderer (same as
+      # running with --software); users with a working GPU driver can pass --gpu.
+      CARGO_FLAGS: --features software-renderer
     steps:
       - uses: actions/checkout@v4
 
@@ -56,7 +60,7 @@ jobs:
           fi
 
       - name: Test
-        run: cargo test --release
+        run: cargo test --release ${{ env.CARGO_FLAGS }}
 
       - name: Build and package
         run: ${{ matrix.build }}

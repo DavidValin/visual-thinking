@@ -25,7 +25,63 @@ fn app_icon() -> Option<window::Icon> {
     window::icon::from_rgba(rgba, pixmap.width(), pixmap.height()).ok()
 }
 
+const USAGE: &str = "\
+visual-thinking [OPTIONS]
+
+Options:
+  --software          Render with the tiny-skia software renderer instead of the GPU (wgpu).
+                      Same as setting ICED_BACKEND=tiny-skia.
+  --gpu               Render with the GPU (wgpu) even in builds that default to software.
+                      Same as setting ICED_BACKEND=wgpu.
+  --gl               Make the GPU renderer use OpenGL instead of Vulkan/Metal/DX12.
+                      Same as setting WGPU_BACKEND=gl.
+  --no-antialiasing   Disable multisample antialiasing of canvas geometry.
+                      Same as setting VT_ANTIALIASING=0.
+  -h, --help          Print this help and exit.
+
+Use these if the canvas stays blank or the tool icons are missing on a machine
+with a problematic graphics driver.
+";
+
+/// Whether this build defaults to the software renderer (cargo feature
+/// `software-renderer`, enabled for the binaries published by the release
+/// workflow).
+const SOFTWARE_DEFAULT: bool = cfg!(feature = "software-renderer");
+
+/// Renderer options taken from the command line and environment.
+struct Options {
+    antialiasing: bool,
+}
+
+fn parse_options() -> Options {
+    let mut antialiasing = !matches!(
+        std::env::var("VT_ANTIALIASING").as_deref(),
+        Ok("0") | Ok("false") | Ok("off")
+    );
+    if SOFTWARE_DEFAULT && std::env::var_os("ICED_BACKEND").is_none() {
+        std::env::set_var("ICED_BACKEND", "tiny-skia");
+    }
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--software" => std::env::set_var("ICED_BACKEND", "tiny-skia"),
+            "--gpu" => std::env::set_var("ICED_BACKEND", "wgpu"),
+            "--gl" => std::env::set_var("WGPU_BACKEND", "gl"),
+            "--no-antialiasing" => antialiasing = false,
+            "-h" | "--help" => {
+                print!("{USAGE}");
+                std::process::exit(0);
+            }
+            other => {
+                eprintln!("visual-thinking: unknown option `{other}`\n\n{USAGE}");
+                std::process::exit(2);
+            }
+        }
+    }
+    Options { antialiasing }
+}
+
 fn main() -> iced::Result {
+    let options = parse_options();
     iced::application(app::App::new, app::App::update, view::view)
         .title(app::App::title)
         .subscription(app::App::subscription)
@@ -36,6 +92,6 @@ fn main() -> iced::Result {
             icon: app_icon(),
             ..Default::default()
         })
-        .antialiasing(true)
+        .antialiasing(options.antialiasing)
         .run()
 }

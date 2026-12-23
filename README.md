@@ -152,6 +152,41 @@ cargo fmt                    # formatting
 
 Regenerate the icon with `cargo run --example gen_icon`.
 
+## Troubleshooting: blank canvas or missing tool icons
+
+The canvas, the tool icons and the library thumbnails are all drawn as GPU
+geometry by iced's `wgpu` renderer. Buttons and text use different pipelines,
+so on a machine with a problematic graphics driver (old Intel/Mesa, NVIDIA
+without Vulkan, virtual machines, remote desktops) it is possible for the rest
+of the window to look fine while nothing you draw appears and the icons are
+empty. Try these, in order, until it works:
+
+```sh
+# 1. Software renderer (tiny-skia); always works, slightly slower.
+./visual-thinking --software            # or: ICED_BACKEND=tiny-skia ./visual-thinking
+
+# 2. Keep the GPU but switch wgpu from Vulkan to OpenGL.
+./visual-thinking --gl                  # or: WGPU_BACKEND=gl ./visual-thinking
+
+# 3. Keep the GPU but turn off multisample antialiasing of the geometry.
+./visual-thinking --no-antialiasing     # or: VT_ANTIALIASING=0 ./visual-thinking
+```
+
+`./visual-thinking --help` lists the options. The flags work on Windows and
+macOS too (`visual-thinking.exe --software`). If one of them fixes it, the
+problem is the graphics driver rather than the app; a `.desktop` file or
+shortcut can carry the flag permanently.
+
+The binaries published by the release workflow are built with the
+`software-renderer` cargo feature, so they already default to `--software`;
+pass `--gpu` to use the graphics card instead. To build such a binary yourself:
+
+```sh
+cargo build --release --features software-renderer
+# or, for the packaged files in dist/:
+CARGO_FLAGS="--features software-renderer" scripts/package.sh
+```
+
 ## Author
 
 David Valin Cabrera · hola@davidvalin.com · [www.davidvalin.com](https://www.davidvalin.com)

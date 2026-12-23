@@ -8,8 +8,15 @@ license = "MIT"
 authors = ["David Valin Cabrera <hola@davidvalin.com>"]
 homepage = "https://www.davidvalin.com"
 
+[features]
+default = []
+# Use the tiny-skia software renderer unless --gpu / ICED_BACKEND says otherwise.
+# The release workflow builds with this feature on, since GPU drivers on some
+# machines render buttons and text but no canvas geometry.
+software-renderer = []
+
 [dependencies]
-iced = { version = "0.14", features = ["canvas", "fira-sans", "tokio"] }
+iced ={ version = "0.14", features = ["canvas", "fira-sans", "tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tiny-skia = "0.11"
