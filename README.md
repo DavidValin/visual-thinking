@@ -169,6 +169,35 @@ cargo build --release --target x86_64-pc-windows-gnu
 # -> target/x86_64-pc-windows-gnu/release/visual-thinking.exe
 ```
 
+### Packaging release binaries
+
+`scripts/package.sh` (Linux, macOS) and `scripts/package.ps1` (Windows) build
+a release binary and copy it to `dist/` named
+`visual-thinking-<version>-<os>-<arch>`, with the version read from
+`Cargo.toml`:
+
+```sh
+scripts/package.sh               # Linux:  dist/visual-thinking-0.1.0-linux-x86_64
+scripts/package.sh --universal   # macOS:  dist/visual-thinking-0.1.0-macos-universal
+scripts/package.sh --windows     # Linux host: also cross-compiles the Windows .exe with Zig
+```
+
+```powershell
+scripts\package.ps1              # Windows: dist\visual-thinking-0.1.0-windows-x86_64.exe
+```
+
+The Windows cross-build from Linux needs [Zig](https://ziglang.org/download/)
+on the `PATH` and installs `cargo-zigbuild` on first use. macOS binaries can
+only be built on a Mac (Apple's SDK is required for linking).
+
+`.github/workflows/release.yml` builds all three on GitHub-hosted runners and
+attaches them (plus a `SHA256SUMS.txt`) to a GitHub Release whenever you push a
+tag such as `v0.1.0`. The tag must match the `version` in `Cargo.toml`:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
 ### Tests and checks
 
 ```sh

@@ -1,0 +1,85 @@
+# Push a tag like v0.1.0 and this builds
+#   visual-thinking-<version>-linux-x86_64
+#   visual-thinking-<version>-windows-x86_64.exe
+#   visual-thinking-<version>-macos-universal
+# on GitHub-hosted runners and attaches them to a GitHub Release for that tag.
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# "Run workflow" in the Actions tab builds the same files as downloadable
+# artifacts without creating a release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: linux-x86_64
+            build: bash scripts/package.sh
+          - os: windows-latest
+            name: windows-x86_64
+            build: pwsh scripts/package.ps1
+          - os: macos-latest
+            name: macos-universal
+            build: bash scripts/package.sh --universal
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check that the tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$version" != "$tag" ]; then
+            echo "Cargo.toml version ($version) does not match tag ($tag)"; exit 1
+          fi
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build and package
+        run: ${{ matrix.build }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visual-thinking-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Visual Thinking ${{ github.ref_name }}
+          files: dist/*
+          generate_release_notes: true
