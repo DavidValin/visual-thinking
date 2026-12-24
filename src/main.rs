@@ -46,9 +46,29 @@ with a problematic graphics driver.
 ";
 
 /// Whether this build defaults to the software renderer (cargo feature
-/// `software-renderer`, enabled for the binaries published by the release
-/// workflow).
+/// `software-renderer`; the binaries published by the release workflow are
+/// built without it and use the GPU unless `--software` is passed).
 const SOFTWARE_DEFAULT: bool = cfg!(feature = "software-renderer");
+
+/// Whether the tiny-skia software renderer is in use (`--software`, the
+/// `software-renderer` feature, or `ICED_BACKEND=tiny-skia`). Decided once,
+/// after the command line has been parsed.
+///
+/// The view uses it to skip drop shadows: iced 0.14's tiny-skia backend
+/// paints a quad's shadow without clipping it to the damaged region and
+/// without counting the shadow in that region, so every partial redraw
+/// (e.g. hovering a menu item) stacks another translucent black layer over
+/// the popup until it is solid black (iced-rs/iced#2339, fixed upstream
+/// after 0.14.1).
+pub fn software_renderer() -> bool {
+    static SOFTWARE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SOFTWARE.get_or_init(|| {
+        matches!(
+            std::env::var("ICED_BACKEND").as_deref(),
+            Ok("tiny-skia") | Ok("tiny_skia")
+        )
+    })
+}
 
 /// Renderer options taken from the command line and environment.
 struct Options {

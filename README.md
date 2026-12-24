@@ -188,15 +188,20 @@ macOS too (`visual-thinking.exe --software`). If one of them fixes it, the
 problem is the graphics driver rather than the app; a `.desktop` file or
 shortcut can carry the flag permanently.
 
-The binaries published by the release workflow are built with the
-`software-renderer` cargo feature, so they already default to `--software`;
-pass `--gpu` to use the graphics card instead. To build such a binary yourself:
+The binaries published by the release workflow use the GPU (`wgpu`) by
+default. To build a binary that defaults to `--software` instead (the
+`software-renderer` cargo feature; `--gpu` still switches it back):
 
 ```sh
 cargo build --release --features software-renderer
 # or, for the packaged files in dist/:
 CARGO_FLAGS="--features software-renderer" scripts/package.sh
 ```
+
+Under the software renderer the menus and context menus have no drop shadow:
+iced 0.14's tiny-skia backend repaints a shadow without clipping it to the
+area being redrawn, so with a shadow every hover over a menu item darkened the
+popup a little more until it was solid black (iced issue #2339).
 
 ## Author
 

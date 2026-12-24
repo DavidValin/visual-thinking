@@ -11,8 +11,8 @@ homepage = "https://www.davidvalin.com"
 [features]
 default = []
 # Use the tiny-skia software renderer unless --gpu / ICED_BACKEND says otherwise.
-# The release workflow builds with this feature on, since GPU drivers on some
-# machines render buttons and text but no canvas geometry.
+# Off by default and in the release workflow (GPU/wgpu); build with it for
+# machines whose GPU driver renders buttons and text but no canvas geometry.
 software-renderer = []
 
 [dependencies]

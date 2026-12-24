@@ -7,7 +7,8 @@
 #
 # Extra cargo flags can be passed in CARGO_FLAGS, e.g.
 #   CARGO_FLAGS="--features software-renderer" scripts/package.sh
-# (what the release workflow does, so published binaries default to --software).
+# to build a binary that defaults to --software (the release workflow builds
+# GPU-default binaries, i.e. without this flag).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -322,6 +322,23 @@ fn menu_button<'a>(
         .into()
 }
 
+/// Drop shadow for popups. None under the software renderer, where iced
+/// 0.14's tiny-skia backend re-paints the unclipped shadow on every partial
+/// redraw and turns the popup black (see `crate::software_renderer`).
+fn popup_shadow() -> iced::Shadow {
+    if crate::software_renderer() {
+        return iced::Shadow::default();
+    }
+    iced::Shadow {
+        color: iced::Color {
+            a: 0.18,
+            ..iced::Color::BLACK
+        },
+        offset: iced::Vector::new(0.0, 3.0),
+        blur_radius: 8.0,
+    }
+}
+
 fn popup<'a>(content: impl Into<E<'a>>, x: f32, y: f32, width: f32) -> E<'a> {
     let boxed = container(content)
         .padding(4)
@@ -333,14 +350,7 @@ fn popup<'a>(content: impl Into<E<'a>>, x: f32, y: f32, width: f32) -> E<'a> {
                 width: 1.0,
                 radius: 6.0.into(),
             },
-            shadow: iced::Shadow {
-                color: iced::Color {
-                    a: 0.18,
-                    ..iced::Color::BLACK
-                },
-                offset: iced::Vector::new(0.0, 3.0),
-                blur_radius: 8.0,
-            },
+            shadow: popup_shadow(),
             ..Default::default()
         });
     pin(boxed).x(x.max(0.0)).y(y.max(0.0)).into()

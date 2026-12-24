@@ -39,9 +39,10 @@ jobs:
             build: bash scripts/package.sh --universal
     runs-on: ${{ matrix.os }}
     env:
-      # Published binaries default to the tiny-skia software renderer (same as
-      # running with --software); users with a working GPU driver can pass --gpu.
-      CARGO_FLAGS: --features software-renderer
+      # Published binaries render with the GPU (wgpu) by default; users with a
+      # broken graphics driver can pass --software. Set this to
+      # "--features software-renderer" to publish software-default binaries.
+      CARGO_FLAGS: ""
     steps:
       - uses: actions/checkout@v4
 
